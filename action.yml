@@ -101,11 +101,13 @@ runs:
         if [ "$RUNNER_OS" = Windows ]; then
           cygpath -w "$top/bin" >>"$GITHUB_PATH"
           path="$(cygpath -w "$top")"
+          # RUNNER_TEMP is D:\a\_temp: the ':' of a drive letter would split a PATH entry
+          export PATH="$(cygpath -u "$top")/bin:$PATH"
         else
           echo "$top/bin" >>"$GITHUB_PATH"
           path="$top"
+          export PATH="$top/bin:$PATH"
         fi
-        export PATH="$top/bin:$PATH"
         koloq --version
 
         echo "version=$tag" >>"$GITHUB_OUTPUT"
