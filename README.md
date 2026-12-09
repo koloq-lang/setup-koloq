@@ -32,6 +32,8 @@ steps:
 3. If `minisign` is on the runner, also checks the signature `SHA256SUMS.minisig` with the project's public key `RWSHMc9rvj+LH5rGcdDZRQ53MsV97xxkrsXQzGW2TH+dWEMhiut5alYF`.
 4. Extracts the kit, adds its `bin/` to `PATH` and runs `koloq --version`.
 
+**Without `minisign` on the runner, only the SHA-256 is checked**: the signature of `SHA256SUMS` is not verified, and the step only logs that it was skipped. The SHA-256 protects against a damaged download, not against a tampered release. To get the signature check, install `minisign` in a step before this action.
+
 Supported runners: Linux x64 and arm64, macOS (universal), Windows x64 and arm64.
 
 ## License
