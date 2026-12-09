@@ -87,7 +87,8 @@ runs:
         rm -rf "$dir"; mkdir -p "$dir"
         if [ "$ext" = zip ]; then
           if command -v unzip >/dev/null 2>&1; then
-            unzip -q "$work/$archive" -d "$dir"
+            # exit 1 is a warning (the Windows kits' entries use backslashes); the bin/ check below catches a bad layout
+            unzip -q "$work/$archive" -d "$dir" || [ $? -eq 1 ]
           else
             powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$work/$archive")' -DestinationPath '$(cygpath -w "$dir")'"
           fi
