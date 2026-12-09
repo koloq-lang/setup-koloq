@@ -1,0 +1,110 @@
+name: Setup Koloq
+description: Installs the Koloq toolchain from a koloq-lang/koloq release, checked against its SHA-256.
+branding:
+  icon: download
+  color: blue
+inputs:
+  version:
+    description: A release tag of koloq-lang/koloq (b33, ...), or "latest" for the newest release.
+    required: false
+    default: latest
+  token:
+    description: Token used to look up releases (raises the API rate limit on shared runners).
+    required: false
+    default: ${{ github.token }}
+outputs:
+  version:
+    description: The release tag that was installed (b33, ...).
+    value: ${{ steps.install.outputs.version }}
+  path:
+    description: The directory of the installed toolchain (holds bin/ and lib/).
+    value: ${{ steps.install.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: koloq-lang/koloq
+        MINISIGN_KEY: RWSHMc9rvj+LH5rGcdDZRQ53MsV97xxkrsXQzGW2TH+dWEMhiut5alYF
+      run: |
+        set -euo pipefail
+
+        # Platform: the archive names end in <os>-<arch>.
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64)     plat=linux-x86_64;      ext=tar.gz ;;
+          Linux-ARM64)   plat=linux-arm64;       ext=tar.gz ;;
+          macOS-*)       plat=macos-universal;   ext=tar.gz ;;
+          Windows-X64)   plat=windows-x86_64;    ext=zip ;;
+          Windows-ARM64) plat=windows-arm64;     ext=zip ;;
+          *) echo "::error::unsupported runner $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+        esac
+
+        # Release tag; "latest" is the newest release, pre-releases included.
+        tag="$INPUT_VERSION"
+        if [ -z "$tag" ] || [ "$tag" = latest ]; then
+          tag="$(gh api "repos/$REPO/releases?per_page=1" --jq '.[0].tag_name')"
+          [ -n "$tag" ] || { echo "::error::no release found in $REPO"; exit 1; }
+        fi
+        base="https://github.com/$REPO/releases/download/$tag"
+
+        work="$RUNNER_TEMP/setup-koloq-$tag"
+        rm -rf "$work"; mkdir -p "$work"
+        curl -fsSL --retry 3 -o "$work/SHA256SUMS" "$base/SHA256SUMS"
+
+        # The archive's name carries the release's semantic version: read it from SHA256SUMS.
+        archive="$(awk -v suffix="-$plat.$ext" '
+          $2 ~ /^koloq-[0-9]/ && substr($2, length($2) - length(suffix) + 1) == suffix { print $2; exit }
+        ' "$work/SHA256SUMS")"
+        [ -n "$archive" ] || { echo "::error::$tag has no koloq archive for $plat.$ext"; exit 1; }
+        curl -fsSL --retry 3 -o "$work/$archive" "$base/$archive"
+
+        # Optional signature of SHA256SUMS.
+        if command -v minisign >/dev/null 2>&1; then
+          curl -fsSL --retry 3 -o "$work/SHA256SUMS.minisig" "$base/SHA256SUMS.minisig"
+          minisign -Vm "$work/SHA256SUMS" -x "$work/SHA256SUMS.minisig" -P "$MINISIGN_KEY"
+        else
+          echo "minisign not found: SHA256SUMS signature not checked"
+        fi
+
+        # SHA-256 of the archive.
+        expected="$(awk -v f="$archive" '$2 == f { print $1 }' "$work/SHA256SUMS")"
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual="$(sha256sum "$work/$archive" | cut -d' ' -f1)"
+        else
+          actual="$(shasum -a 256 "$work/$archive" | cut -d' ' -f1)"
+        fi
+        if [ "$expected" != "$actual" ]; then
+          echo "::error::SHA-256 mismatch for $archive: expected $expected, got $actual"
+          exit 1
+        fi
+
+        # Extract.
+        dir="$RUNNER_TEMP/koloq-$tag"
+        rm -rf "$dir"; mkdir -p "$dir"
+        if [ "$ext" = zip ]; then
+          if command -v unzip >/dev/null 2>&1; then
+            unzip -q "$work/$archive" -d "$dir"
+          else
+            powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$work/$archive")' -DestinationPath '$(cygpath -w "$dir")'"
+          fi
+        else
+          tar -xzf "$work/$archive" -C "$dir"
+        fi
+        top="$(find "$dir" -maxdepth 2 -type d -name bin | head -1 | xargs dirname)"
+        [ -n "$top" ] || { echo "::error::no bin/ directory in $archive"; exit 1; }
+
+        if [ "$RUNNER_OS" = Windows ]; then
+          cygpath -w "$top/bin" >>"$GITHUB_PATH"
+          path="$(cygpath -w "$top")"
+        else
+          echo "$top/bin" >>"$GITHUB_PATH"
+          path="$top"
+        fi
+        export PATH="$top/bin:$PATH"
+        koloq --version
+
+        echo "version=$tag" >>"$GITHUB_OUTPUT"
+        echo "path=$path" >>"$GITHUB_OUTPUT"

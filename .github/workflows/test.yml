@@ -1,0 +1,31 @@
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./
+        id: koloq
+        with:
+          version: b33
+      - name: Check the output
+        shell: bash
+        run: |
+          [ "${{ steps.koloq.outputs.version }}" = b33 ] || { echo "unexpected version output"; exit 1; }
+      - name: Build and run examples/hello
+        shell: bash
+        working-directory: examples/hello
+        run: |
+          koloq build
+          koloq run | tee out.txt
+          grep -qx 'Hello, world!' out.txt

@@ -1,0 +1,9 @@
+/# The program of `hello`: it reads its arguments, calls the library, and returns a status. #/
+program main
+
+import io
+import hello
+
+fn main() {
+    io.println(hello.greet("world"))
+}
