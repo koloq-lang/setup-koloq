@@ -95,8 +95,9 @@ runs:
         else
           tar -xzf "$work/$archive" -C "$dir"
         fi
-        top="$(find "$dir" -maxdepth 2 -type d -name bin | head -1 | xargs dirname)"
-        [ -n "$top" ] || { echo "::error::no bin/ directory in $archive"; exit 1; }
+        bin="$(find "$dir" -maxdepth 2 -type d -name bin | head -1)"
+        [ -n "$bin" ] || { echo "::error::no bin/ directory in $archive"; exit 1; }
+        top="$(dirname "$bin")"  # not through xargs, which eats the backslashes of a Windows path
 
         if [ "$RUNNER_OS" = Windows ]; then
           cygpath -w "$top/bin" >>"$GITHUB_PATH"
